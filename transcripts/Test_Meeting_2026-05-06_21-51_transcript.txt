@@ -1,0 +1,20 @@
+Transcript: Test_Meeting_2026-05-06_21-51
+Language: en
+============================================================
+
+FULL TEXT:
+Hello. Is everyone here? So today basically I want to talk about. So Bell edge detection in our parallel and distributed programming course. So basically in this algorithm is a way to detect edges in an image. We use convolution kernels in this and also. We are trying to find a research gap to research on it. Thank you. Thank you. Thank you.
+
+============================================================
+TIMESTAMPED SEGMENTS:
+
+[00:00 → 00:17]  Hello.
+[00:17 → 00:19]  Is everyone here?
+[00:19 → 00:26]  So today basically I want to talk about.
+[00:26 → 00:32]  So Bell edge detection in our parallel and distributed programming course.
+[00:32 → 00:39]  So basically in this algorithm is a way to detect edges in an image.
+[00:39 → 00:45]  We use convolution kernels in this and also.
+[00:45 → 00:50]  We are trying to find a research gap to research on it.
+[00:50 → 00:54]  Thank you.
+[00:54 → 01:01]  Thank you.
+[01:24 → 01:29]  Thank you.

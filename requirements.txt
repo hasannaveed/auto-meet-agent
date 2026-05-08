@@ -1,0 +1,24 @@
+# Google Classroom API
+google-api-python-client>=2.100.0
+google-auth-httplib2>=0.1.1
+google-auth-oauthlib>=1.1.0
+
+# Browser automation
+playwright>=1.40.0
+
+# Desktop notifications (optional, cross-platform)
+plyer>=2.1.0
+
+# Telegram remote control
+python-telegram-bot>=21.0
+
+# Audio recording (Windows WASAPI loopback)
+PyAudioWPatch>=0.2.12.6
+
+# Speech-to-text transcription
+openai-whisper>=20231117
+
+# AI summarization (install the one you're using)
+anthropic>=0.39.0
+# openai>=1.0.0  # uncomment if using OpenAI
+google-genai>=1.0.0  # for free Gemini API

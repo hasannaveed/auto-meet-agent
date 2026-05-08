@@ -1,0 +1,80 @@
+[
+    {
+        "name": "SE",
+        "day": "Monday",
+        "start": "08:00",
+        "end": "09:00"
+    },
+    {
+        "name": "SE",
+        "day": "Wednesday",
+        "start": "08:00",
+        "end": "09:00"
+    },
+    {
+        "name": "AI",
+        "day": "Monday",
+        "start": "09:05",
+        "end": "10:05"
+    },
+    {
+        "name": "AI",
+        "day": "Wednesday",
+        "start": "09:05",
+        "end": "10:05"
+    },
+    {
+        "name": "Computer Architecture",
+        "day": "Monday",
+        "start": "11:15",
+        "end": "12:15"
+    },
+    {
+        "name": "Computer Architecture",
+        "day": "Wednesday",
+        "start": "11:15",
+        "end": "12:15"
+    },
+    {
+        "name": "Compiler",
+        "day": "Tuesday",
+        "start": "08:30",
+        "end": "09:50"
+    },
+    {
+        "name": "Compiler",
+        "day": "Thursday",
+        "start": "08:30",
+        "end": "09:50"
+    },
+    {
+        "name": "PDC",
+        "day": "Tuesday",
+        "start": "10:00",
+        "end": "11:20"
+    },
+    {
+        "name": "PDC",
+        "day": "Thursday",
+        "start": "10:00",
+        "end": "11:20"
+    },
+    {
+        "name": "Web",
+        "day": "Tuesday",
+        "start": "11:30",
+        "end": "12:50"
+    },
+    {
+        "name": "Web",
+        "day": "Thursday",
+        "start": "11:30",
+        "end": "12:50"
+    },
+    {
+        "name": "AI Lab",
+        "day": "Tuesday",
+        "start": "14:15",
+        "end": "17:15"
+    }
+]

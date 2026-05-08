@@ -1,0 +1,20 @@
+Transcript: Test_Meeting_2026-05-06_22-03
+Language: en
+============================================================
+
+FULL TEXT:
+Good morning everyone. Today I will briefly explain Sobel Edge Detection, a fundamental technique used in image processing to detect edges in images. The Sobel method works by applying two small filters, also called kernels. One detects in the X gradient and one in the Y gradient. We apply these filters to an image. We get two results. One highlights vertical edges, the other highlights horizontal edges. One key advantage of Sobel is that it not only detects edges, but also slightly smooths the image which helps reduce noise.
+
+============================================================
+TIMESTAMPED SEGMENTS:
+
+[00:00 → 00:17]  Good morning everyone.
+[00:17 → 00:23]  Today I will briefly explain Sobel Edge Detection, a fundamental technique used in image processing
+[00:23 → 00:25]  to detect edges in images.
+[00:25 → 00:30]  The Sobel method works by applying two small filters, also called kernels.
+[00:30 → 00:33]  One detects in the X gradient and one in the Y gradient.
+[00:33 → 00:35]  We apply these filters to an image.
+[00:35 → 00:36]  We get two results.
+[00:36 → 00:40]  One highlights vertical edges, the other highlights horizontal edges.
+[00:40 → 00:45]  One key advantage of Sobel is that it not only detects edges, but also slightly smooths
+[00:45 → 00:48]  the image which helps reduce noise.
