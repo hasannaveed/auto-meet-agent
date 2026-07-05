@@ -2,13 +2,17 @@
 Telegram Bot — Remote control for Auto Class Joiner.
 
 Commands:
-    /start              — Welcome message & list commands
-    /status             — Check if bot is in a meeting
-    /chat <message>     — Send a message in Meet chat
-    /leave              — Leave the current meeting
-    /join <meet_link>   — Force join a specific Meet link
-    /schedule           — Show today's remaining classes
-    /help               — Show all commands
+    /start                              — Welcome message & list commands
+    /status                             — Check if bot is in a meeting
+    /chat <message>                     — Send a message in Meet chat
+    /leave                              — Leave the current meeting
+    /join <meet_link>                   — Force join a specific Meet link right now
+    /addmeeting <link> <date> <time> [title]
+                                         — Schedule a one-off meeting to join later
+    /meetings                           — List upcoming manually-scheduled meetings
+    /cancelmeeting <id>                 — Cancel a manually-scheduled meeting
+    /schedule                           — Show today's remaining classes
+    /help                               — Show all commands
 
 Anyone in the allowed_users list (Telegram user IDs) can control the bot.
 If allowed_users is empty, ANYONE who messages the bot can control it.
@@ -21,6 +25,8 @@ import threading
 from pathlib import Path
 from datetime import datetime
 
+from classroom_monitor import MEET_LINK_RE
+
 logger = logging.getLogger("TelegramBot")
 
 # Signal files for communicating with the main loop
@@ -32,12 +38,13 @@ JOIN_SIGNAL = Path("join_signal.txt")
 class TelegramController:
     """Runs a Telegram bot in a background thread for remote control."""
 
-    def __init__(self, config, scheduler=None):
+    def __init__(self, config, scheduler=None, manual_store=None):
         self.token = config._data.get("telegram_bot_token", "")
         self.allowed_users = set(config._data.get("telegram_allowed_users", []))
         self.allowed_groups = set(config._data.get("telegram_allowed_groups", []))
         self.fixed_message = config._data.get("telegram_fixed_chat_message", "")
         self.scheduler = scheduler
+        self.manual_store = manual_store
         self._thread = None
         self._app = None
         self._active_meeting = None
@@ -164,6 +171,10 @@ class TelegramController:
         app.add_handler(CommandHandler("status", self._cmd_status))
         app.add_handler(CommandHandler("send", self._cmd_send))
         app.add_handler(CommandHandler("leave", self._cmd_leave))
+        app.add_handler(CommandHandler("join", self._cmd_join))
+        app.add_handler(CommandHandler("addmeeting", self._cmd_addmeeting))
+        app.add_handler(CommandHandler("meetings", self._cmd_meetings))
+        app.add_handler(CommandHandler("cancelmeeting", self._cmd_cancelmeeting))
         app.add_handler(CommandHandler("schedule", self._cmd_schedule))
         app.add_handler(CommandHandler("id", self._cmd_id))
 
@@ -206,6 +217,10 @@ class TelegramController:
             "/send — Send the fixed message in Meet chat\n"
             "/status — Am I in a meeting?\n"
             "/leave — Leave current meeting\n"
+            "/join <link> — Join a Meet link right now\n"
+            "/addmeeting <link> <YYYY-MM-DD> <HH:MM> [title] — Schedule a one-off meeting\n"
+            "/meetings — List upcoming manually-scheduled meetings\n"
+            "/cancelmeeting <id> — Cancel a manually-scheduled meeting\n"
             "/schedule — Today's classes\n"
             "/id — Show your user/chat ID\n\n"
             f"📝 Fixed message: \"{self.fixed_message}\"\n\n"
@@ -277,6 +292,121 @@ class TelegramController:
         LEAVE_SIGNAL.write_text("leave")
         logger.info(f"Telegram leave signal from {user.first_name}")
         await update.message.reply_text("🚪 Leaving the meeting...")
+
+    async def _cmd_join(self, update, context):
+        """Force join a specific Meet link right now."""
+        user = update.effective_user
+        chat = update.effective_chat
+
+        if not self._is_authorized(user.id, chat.id):
+            await update.message.reply_text("⛔ Not authorized.")
+            return
+
+        if not context.args:
+            await update.message.reply_text("Usage: /join <meet_link>")
+            return
+
+        link = context.args[0]
+        if not MEET_LINK_RE.search(link):
+            await update.message.reply_text("❌ That doesn't look like a valid Google Meet link.")
+            return
+
+        JOIN_SIGNAL.write_text(link)
+        logger.info(f"Telegram join signal from {user.first_name}: {link}")
+        await update.message.reply_text(f"🔗 Joining: {link}")
+
+    async def _cmd_addmeeting(self, update, context):
+        """Schedule a one-off meeting: /addmeeting <link> <YYYY-MM-DD> <HH:MM> [title...]"""
+        user = update.effective_user
+        chat = update.effective_chat
+
+        if not self._is_authorized(user.id, chat.id):
+            await update.message.reply_text("⛔ Not authorized.")
+            return
+
+        if not self.manual_store:
+            await update.message.reply_text("❌ Manual meetings aren't available.")
+            return
+
+        args = context.args
+        if len(args) < 3:
+            await update.message.reply_text(
+                "Usage: /addmeeting <link> <YYYY-MM-DD> <HH:MM> [title]\n"
+                "Example: /addmeeting https://meet.google.com/abc-defg-hij 2026-07-06 14:00 Guest Lecture"
+            )
+            return
+
+        link, date_str, time_str = args[0], args[1], args[2]
+        title = " ".join(args[3:]) or None
+
+        if not MEET_LINK_RE.search(link):
+            await update.message.reply_text("❌ That doesn't look like a valid Google Meet link.")
+            return
+
+        try:
+            join_at = datetime.strptime(f"{date_str} {time_str}", "%Y-%m-%d %H:%M")
+        except ValueError:
+            await update.message.reply_text("❌ Couldn't parse date/time. Use YYYY-MM-DD and HH:MM (24h).")
+            return
+
+        if join_at < datetime.now():
+            await update.message.reply_text("❌ That time is in the past.")
+            return
+
+        entry = self.manual_store.add(link, join_at, title=title)
+        logger.info(f"Telegram addmeeting from {user.first_name}: {entry}")
+        await update.message.reply_text(
+            f"✅ Scheduled \"{entry.title}\" for {entry.join_at.strftime('%Y-%m-%d %H:%M')}\n"
+            f"I'll join a couple minutes early and leave after {entry.duration_minutes} min.\n"
+            f"id: {entry.id}"
+        )
+
+    async def _cmd_meetings(self, update, context):
+        """List upcoming manually-scheduled meetings."""
+        user = update.effective_user
+        chat = update.effective_chat
+
+        if not self._is_authorized(user.id, chat.id):
+            await update.message.reply_text("⛔ Not authorized.")
+            return
+
+        if not self.manual_store:
+            await update.message.reply_text("❌ Manual meetings aren't available.")
+            return
+
+        upcoming = self.manual_store.upcoming(datetime.now())
+        if not upcoming:
+            await update.message.reply_text("📅 No manually-scheduled meetings.")
+            return
+
+        lines = ["📅 Upcoming manually-scheduled meetings:\n"]
+        for m in upcoming:
+            lines.append(f"  {m.join_at.strftime('%Y-%m-%d %H:%M')}  {m.title}  (id: {m.id})")
+        await update.message.reply_text("\n".join(lines))
+
+    async def _cmd_cancelmeeting(self, update, context):
+        """Cancel a manually-scheduled meeting: /cancelmeeting <id>"""
+        user = update.effective_user
+        chat = update.effective_chat
+
+        if not self._is_authorized(user.id, chat.id):
+            await update.message.reply_text("⛔ Not authorized.")
+            return
+
+        if not self.manual_store:
+            await update.message.reply_text("❌ Manual meetings aren't available.")
+            return
+
+        if not context.args:
+            await update.message.reply_text("Usage: /cancelmeeting <id>")
+            return
+
+        meeting_id = context.args[0]
+        if self.manual_store.remove(meeting_id):
+            logger.info(f"Telegram cancelmeeting from {user.first_name}: {meeting_id}")
+            await update.message.reply_text(f"🗑️ Cancelled meeting {meeting_id}")
+        else:
+            await update.message.reply_text(f"❌ No meeting found with id {meeting_id}")
 
     async def _cmd_schedule(self, update, context):
         """Show today's remaining classes."""

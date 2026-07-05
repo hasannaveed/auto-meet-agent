@@ -22,6 +22,7 @@ from config import Config
 from classroom_monitor import ClassroomMonitor
 from meet_joiner import MeetJoiner
 from scheduler import ClassScheduler
+from manual_meetings import ManualMeetingStore
 from notifier import Notifier
 from telegram_bot import TelegramController
 from meeting_pipeline import MeetingPipeline
@@ -88,6 +89,10 @@ def main():
         scheduler = ClassScheduler(schedule_path)
         logger.info(f"Loaded schedule with {len(scheduler.entries)} entries")
 
+    # ── Load manual (one-off) meetings ──
+    manual_store = ManualMeetingStore(Path("manual_meetings.json"))
+    logger.info(f"Loaded {len(manual_store.meetings)} manual meeting(s) from manual_meetings.json")
+
     # ── Initialize components ──
     poll_interval = args.poll_interval or config.POLL_INTERVAL
     monitor = ClassroomMonitor(config, course_filter=args.courses)
@@ -95,7 +100,7 @@ def main():
     notifier = Notifier(config)
 
     # ── Start Telegram bot ──
-    telegram = TelegramController(config, scheduler=scheduler)
+    telegram = TelegramController(config, scheduler=scheduler, manual_store=manual_store)
     if telegram.is_configured:
         telegram.start()
 
@@ -123,6 +128,7 @@ def main():
     # Track the link we're currently in a meeting for
     active_meeting: str | None = None
     active_course: str | None = None  # course name for current meeting
+    active_manual_id: str | None = None  # set if active_meeting came from manual_store
     # Pending links
     pending_links: dict[str, dict] = {}
 
@@ -137,7 +143,7 @@ def main():
 
     def check_signals():
         """Check for Telegram signal files. Called every 2 seconds."""
-        nonlocal active_meeting
+        nonlocal active_meeting, active_manual_id
 
         # ── Check for leave signal ──
         if leave_signal_file.exists():
@@ -148,6 +154,9 @@ def main():
                     if recording_enabled and pipeline.is_recording:
                         pipeline.stop_and_process(active_course or "Unknown")
                     joiner.leave_meeting()
+                    if active_manual_id:
+                        manual_store.mark_status(active_manual_id, "done")
+                        active_manual_id = None
                     active_meeting = None
                     active_course = None
                     telegram.update_meeting_status(None)
@@ -196,7 +205,7 @@ def main():
             check_signals()
 
             # ── If using a schedule, check if we should be in class right now ──
-            if scheduler:
+            if scheduler and not active_manual_id:
                 expected = scheduler.get_current_class(now)
                 if expected is None and active_meeting:
                     logger.info("Scheduled class ended. Leaving meeting.")
@@ -206,6 +215,48 @@ def main():
                     active_meeting = None
                     active_course = None
                     telegram.update_meeting_status(None)
+
+            # ── Manual (one-off) meetings: join/leave by their own join_at/duration ──
+            manual_store.sweep_missed(now)
+
+            if active_manual_id:
+                entry = manual_store.get_by_id(active_manual_id)
+                if entry and now > entry.end_at:
+                    logger.info(f"Manual meeting '{entry.title}' duration elapsed. Leaving.")
+                    if recording_enabled and pipeline.is_recording:
+                        pipeline.stop_and_process(active_course or "Unknown")
+                    joiner.leave_meeting()
+                    manual_store.mark_status(active_manual_id, "done")
+                    active_meeting = None
+                    active_course = None
+                    active_manual_id = None
+                    telegram.update_meeting_status(None)
+            elif not active_meeting:
+                due = manual_store.get_due(now)
+                if due:
+                    entry = due[0]
+                    if args.dry_run:
+                        logger.info(f"[DRY RUN] Would join manual meeting: {entry.title} ({entry.link})")
+                        manual_store.mark_status(entry.id, "done")
+                    else:
+                        logger.info(f"📅 Joining manual meeting: {entry.title}")
+                        success = joiner.join_meeting(entry.link)
+                        if success:
+                            active_meeting = entry.link
+                            active_course = entry.title
+                            active_manual_id = entry.id
+                            manual_store.mark_status(entry.id, "joined")
+                            telegram.update_meeting_status(entry.link)
+                            logger.info(f"✅ Joined manual meeting: {entry.title}")
+
+                            if recording_enabled:
+                                pipeline.start_recording(entry.title)
+
+                            if auto_chat_message:
+                                time.sleep(5)
+                                joiner.send_chat_message(auto_chat_message)
+                        else:
+                            logger.warning(f"❌ Failed to join manual meeting: {entry.title}")
 
             # ── Poll Classroom only every poll_interval seconds ──
             seconds_since_poll = time.time() - last_poll_time

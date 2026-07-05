@@ -3,7 +3,10 @@
 ## Quick Start (if already set up)
 
 ```bash
-# Normal run
+# Normal run — no schedule, joins every detected/manual link
+python main.py
+
+# Normal run with a recurring weekly timetable
 python main.py --schedule schedule.json
 
 # Test mode (detect links but don't join)
@@ -15,12 +18,19 @@ python test_pipeline.py
 # Test chat messaging
 python test_chat.py
 
+# Test AI note generation from an existing transcript
+python test_notes.py
+
 # Login to bot's browser (if session expired)
 python meet_joiner.py
-
-# Send chat via terminal
-python send_chat.py "your message"
 ```
+
+Manual one-off meetings (`manual_meetings.json`) and the Telegram bot (if
+configured) run automatically alongside any of the above — no extra flags
+needed. To send a chat message or leave a meeting from the terminal instead
+of Telegram, write directly to the signal files the bot polls every 2
+seconds: `leave_signal.txt` (any content), `chat_signal.txt` (message text),
+`join_signal.txt` (a Meet link).
 
 ---
 
@@ -120,6 +130,10 @@ Open Chrome, go to `chrome://version`, find the **Profile Path** line. Put that 
 }
 ```
 
+`ai_provider` can be `"anthropic"` (default), `"openai"`, or `"gemini"` — set the
+matching key (`anthropic_api_key`, `openai_api_key`, or `gemini_api_key`).
+Gemini is shown above since it has a free tier.
+
 ---
 
 ## Commands
@@ -140,8 +154,8 @@ Open Chrome, go to `chrome://version`, find the **Profile Path** line. Put that 
 |---------|-------------|
 | `python test_pipeline.py` | Join a test meeting, record, transcribe, get AI notes |
 | `python test_chat.py` | Join a test meeting and test chat messaging |
+| `python test_notes.py` | Generate AI notes from an existing transcript file |
 | `python meet_joiner.py` | Open bot's browser to log in manually |
-| `python send_chat.py "message"` | Send a chat message to active meeting |
 
 ### Telegram Bot Commands
 
@@ -150,6 +164,10 @@ Open Chrome, go to `chrome://version`, find the **Profile Path** line. Put that 
 | `/send` | Send the fixed message in Meet chat |
 | `/status` | Check if bot is in a meeting + recording status |
 | `/leave` | Leave the current meeting |
+| `/join <link>` | Join a Meet link right now |
+| `/addmeeting <link> <YYYY-MM-DD> <HH:MM> [title]` | Schedule a one-off meeting to join later |
+| `/meetings` | List upcoming manually-scheduled meetings |
+| `/cancelmeeting <id>` | Cancel a manually-scheduled meeting |
 | `/schedule` | Show today's classes |
 | `/id` | Show your Telegram user/chat ID |
 | Any message | Also triggers the fixed chat message |
@@ -176,6 +194,36 @@ Open Chrome, go to `chrome://version`, find the **Profile Path** line. Put that 
 
 ---
 
+## Manual Meetings Format (manual_meetings.json)
+
+For one-off meetings that aren't posted to Classroom (guest lectures, makeup
+classes, personal calls) — add a link + a specific date/time and the bot
+joins automatically, records, and generates notes exactly like a normal class.
+
+Two ways to add one:
+- **Telegram**: `/addmeeting <link> <YYYY-MM-DD> <HH:MM> [title]`
+- **Hand-edit** `manual_meetings.json` directly (see `manual_meetings_example.json`):
+
+```json
+[
+    {
+        "id": "a1b2c3d4",
+        "link": "https://meet.google.com/abc-defg-hij",
+        "title": "Guest Lecture",
+        "join_at": "2026-07-06T14:00:00",
+        "duration_minutes": 60,
+        "status": "pending"
+    }
+]
+```
+
+- Bot joins 2 min before `join_at` and leaves `duration_minutes` after
+- `status` is managed automatically (`pending` → `joined` → `done`, or `missed`
+  if the bot wasn't running when the window passed)
+- `/meetings` lists upcoming ones; `/cancelmeeting <id>` removes one
+
+---
+
 ## How It All Works
 
 ```
@@ -194,15 +242,25 @@ Open Chrome, go to `chrome://version`, find the **Profile Path** line. Put that 
 
 ```
 auto-class-joiner/
-├── main.py                  # Main bot
-├── config.json              # Your settings
-├── credentials.json         # Google OAuth (you provide)
-├── token.json               # Saved Google auth (auto-created)
-├── schedule.json            # Your timetable
-├── recordings/              # WAV audio files
-├── transcripts/             # Raw transcripts
-├── notes/                   # AI-generated lecture notes
-└── auto_joiner.log          # Log file
+├── main.py                     # Main bot / orchestrator
+├── classroom_monitor.py        # Google Classroom API polling
+├── meet_joiner.py               # Playwright browser automation
+├── scheduler.py                 # Recurring weekly schedule
+├── manual_meetings.py           # One-off meetings (link + time)
+├── telegram_bot.py              # Telegram remote control
+├── meeting_pipeline.py          # Record → transcribe → summarize → deliver
+├── audio_recorder.py            # System audio recording
+├── transcriber.py                # Whisper transcription
+├── ai_summarizer.py              # AI lecture notes
+├── config.json                   # Your settings
+├── credentials.json              # Google OAuth (you provide)
+├── token.json                    # Saved Google auth (auto-created)
+├── schedule.json                 # Your recurring timetable
+├── manual_meetings.json          # One-off meetings (link + time)
+├── recordings/                   # WAV audio files
+├── transcripts/                  # Raw transcripts
+├── notes/                        # AI-generated lecture notes
+└── auto_joiner.log               # Log file
 ```
 
 ---
@@ -219,6 +277,7 @@ auto-class-joiner/
 | Whisper is slow | Use `"whisper_model": "tiny"` for faster (less accurate) results |
 | No audio recorded | Make sure speakers/headphones are connected |
 | Joins wrong class | Check schedule.json names — more specific names prevent mismatches |
+| Manual meeting never joined | Check `manual_meetings.json` — if `join_at` fully elapsed while the bot was offline, status flips to `missed` instead of joining late |
 
 ---
 

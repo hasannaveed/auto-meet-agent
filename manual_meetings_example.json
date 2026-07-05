@@ -1,0 +1,10 @@
+[
+    {
+        "id": "a1b2c3d4",
+        "link": "https://meet.google.com/abc-defg-hij",
+        "title": "Guest Lecture",
+        "join_at": "2026-07-06T14:00:00",
+        "duration_minutes": 60,
+        "status": "pending"
+    }
+]
