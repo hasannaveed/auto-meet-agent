@@ -218,9 +218,40 @@ Two ways to add one:
 ```
 
 - Bot joins 2 min before `join_at` and leaves `duration_minutes` after
-- `status` is managed automatically (`pending` → `joined` → `done`, or `missed`
-  if the bot wasn't running when the window passed)
+- `status` moves `pending → joined → processing → done` (`processing` = left
+  the meeting, transcribing/summarizing; `missed`/`failed` if the window
+  elapsed with the bot offline, or the pipeline errored out)
 - `/meetings` lists upcoming ones; `/cancelmeeting <id>` removes one
+
+---
+
+## Web UI
+
+A third way to add manual meetings — and the only way to see their AI
+summary/notes in a browser instead of Telegram. Two pieces, both optional
+and independent of the bot process:
+
+- **`webapp.py`** — a small FastAPI backend. Reads/writes the same
+  `manual_meetings.json` the bot uses, and serves the built frontend.
+- **`frontend/`** — a React (Vite) single-page app: a form to add a meeting
+  (name, Meet link, date/time, optional duration) and a live-updating list of
+  meetings grouped by status, with an expandable summary/notes view for
+  completed ones.
+
+**Development** (hot-reloading frontend + API on separate ports):
+```bash
+python webapp.py                # API on http://127.0.0.1:8787
+cd frontend && npm install && npm run dev   # UI on http://localhost:5173, proxies /api to 8787
+```
+
+**Production** (single process, one port):
+```bash
+cd frontend && npm run build    # writes frontend/dist
+cd .. && python webapp.py       # now serves the built UI directly at http://127.0.0.1:8787
+```
+
+The web UI only manages *manual* meetings — Classroom-detected ones aren't
+listed there, same as `/meetings` in Telegram.
 
 ---
 
@@ -248,6 +279,8 @@ auto-class-joiner/
 ├── scheduler.py                 # Recurring weekly schedule
 ├── manual_meetings.py           # One-off meetings (link + time)
 ├── telegram_bot.py              # Telegram remote control
+├── webapp.py                     # Web UI backend (FastAPI)
+├── frontend/                     # Web UI frontend (React/Vite)
 ├── meeting_pipeline.py          # Record → transcribe → summarize → deliver
 ├── audio_recorder.py            # System audio recording
 ├── transcriber.py                # Whisper transcription

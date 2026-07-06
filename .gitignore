@@ -2,3 +2,8 @@ config.json
 credentials.json
 token.json
 auto_joiner.log
+manual_meetings.json
+
+# Web UI
+frontend/node_modules/
+frontend/dist/

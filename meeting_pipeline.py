@@ -28,6 +28,7 @@ class MeetingPipeline:
         self.summarizer = AISummarizer(config)
         self._processing = False
         self._telegram_callback = None  # Set by main.py to send results via Telegram
+        self._result_callback = None  # Set by main.py to attach results to a manual meeting
 
     @property
     def is_recording(self) -> bool:
@@ -36,6 +37,14 @@ class MeetingPipeline:
     def set_telegram_callback(self, callback):
         """Set a callback function to send results via Telegram."""
         self._telegram_callback = callback
+
+    def set_result_callback(self, callback):
+        """
+        Set a callback fn(meeting_id, result_dict) called once processing
+        finishes for a meeting that was started with a meeting_id (manual
+        meetings only — Classroom-detected meetings pass meeting_id=None).
+        """
+        self._result_callback = callback
 
     # ──────────────────────────────────────────────────────────
     # Start/Stop recording
@@ -57,10 +66,14 @@ class MeetingPipeline:
         else:
             logger.error(f"Failed to start recording for [{course_name}]")
 
-    def stop_and_process(self, course_name: str = ""):
+    def stop_and_process(self, course_name: str = "", meeting_id: str | None = None):
         """
         Stop recording and start the transcription + summarization pipeline.
         Processing happens in a background thread so it doesn't block the main loop.
+
+        meeting_id: if set (manual meetings only), the result callback fires
+        with this id once processing finishes, so the caller can attach the
+        summary/notes/transcript back to that specific meeting entry.
         """
         if not self.recorder.is_recording:
             logger.warning("No active recording to stop.")
@@ -78,12 +91,28 @@ class MeetingPipeline:
         # Process in background thread
         thread = threading.Thread(
             target=self._process_recording,
-            args=(audio_path, course_name),
+            args=(audio_path, course_name, meeting_id),
             daemon=True,
         )
         thread.start()
 
-    def _process_recording(self, audio_path: str, course_name: str):
+    def _emit_result(self, meeting_id: str | None, status: str, *, summary: str | None = None,
+                      notes_path: str | None = None, transcript_path: str | None = None,
+                      error: str | None = None):
+        """Report the pipeline outcome for a manual meeting, if it has an id."""
+        if meeting_id and self._result_callback:
+            try:
+                self._result_callback(meeting_id, {
+                    "status": status,
+                    "summary": summary,
+                    "notes_path": notes_path,
+                    "transcript_path": transcript_path,
+                    "error": error,
+                })
+            except Exception as e:
+                logger.warning(f"Result callback failed: {e}")
+
+    def _process_recording(self, audio_path: str, course_name: str, meeting_id: str | None = None):
         """Background thread: transcribe → summarize → deliver."""
         self._processing = True
 
@@ -106,6 +135,7 @@ class MeetingPipeline:
             if not transcript:
                 logger.error("Transcription produced no text!")
                 self._send_telegram("❌ Transcription failed — no speech detected in recording.")
+                self._emit_result(meeting_id, "failed", error="No speech detected in recording.")
                 return
 
             logger.info(f"Transcript: {len(transcript)} chars, language: {language}")
@@ -126,6 +156,11 @@ class MeetingPipeline:
                     f"for AI-generated notes."
                 )
                 self._send_telegram_file(transcript_path, f"Transcript: {course_name}")
+                self._emit_result(
+                    meeting_id, "done",
+                    summary="No AI API key configured — see the raw transcript.",
+                    transcript_path=transcript_path,
+                )
                 return
 
             notes_result = self.summarizer.generate_notes(transcript, course_name)
@@ -146,10 +181,15 @@ class MeetingPipeline:
                 self._send_telegram_file(transcript_path, f"Transcript: {course_name}")
 
             logger.info(f"✅ Pipeline complete for [{course_name}]")
+            self._emit_result(
+                meeting_id, "done",
+                summary=summary, notes_path=notes_path, transcript_path=transcript_path,
+            )
 
         except Exception as e:
             logger.exception(f"Pipeline error: {e}")
             self._send_telegram(f"❌ Error processing recording: {e}")
+            self._emit_result(meeting_id, "failed", error=str(e))
 
         finally:
             self._processing = False

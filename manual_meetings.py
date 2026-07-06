@@ -11,12 +11,19 @@ Stored in manual_meetings.json (repo root) as a flat JSON array:
         "title": "Guest Lecture",
         "join_at": "2026-07-06T14:00:00",
         "duration_minutes": 60,
-        "status": "pending"
+        "status": "pending",
+        "summary": null,
+        "notes_path": null,
+        "transcript_path": null,
+        "error": null
     }
 ]
 
-status moves pending -> joined -> done (or missed, if the whole join
-window elapsed while the app wasn't running).
+status moves pending -> joined -> processing -> done
+(or missed, if the whole join window elapsed while the app wasn't running;
+or failed, if the recording/transcription/summary pipeline errored out).
+"processing" means the bot left the meeting and is transcribing/summarizing;
+"done" means summary/notes_path/transcript_path are populated.
 
 This module has no dependency on Telegram or main.py's loop — it's a plain
 store so a future frontend/API can add/list/cancel meetings the same way
@@ -42,6 +49,10 @@ class ManualMeeting:
         self.join_at = datetime.fromisoformat(data["join_at"])
         self.duration_minutes = data.get("duration_minutes", 60)
         self.status = data.get("status", "pending")
+        self.summary = data.get("summary")
+        self.notes_path = data.get("notes_path")
+        self.transcript_path = data.get("transcript_path")
+        self.error = data.get("error")
 
     @property
     def end_at(self) -> datetime:
@@ -66,6 +77,10 @@ class ManualMeeting:
             "join_at": self.join_at.isoformat(),
             "duration_minutes": self.duration_minutes,
             "status": self.status,
+            "summary": self.summary,
+            "notes_path": self.notes_path,
+            "transcript_path": self.transcript_path,
+            "error": self.error,
         }
 
     def __repr__(self):
@@ -149,9 +164,37 @@ class ManualMeetingStore:
             m.status = status
             self._save()
 
+    def attach_result(self, meeting_id: str, *, status: str, summary: str | None = None,
+                       notes_path: str | None = None, transcript_path: str | None = None,
+                       error: str | None = None):
+        """Record the pipeline's outcome (summary/notes/transcript) against a meeting."""
+        m = self.get_by_id(meeting_id)
+        if not m:
+            logger.warning(f"attach_result: no manual meeting with id {meeting_id}")
+            return
+        m.status = status
+        m.summary = summary
+        m.notes_path = notes_path
+        m.transcript_path = transcript_path
+        m.error = error
+        self._save()
+
     def upcoming(self, now: datetime) -> list[ManualMeeting]:
         self.reload()
         return sorted(
             (m for m in self.meetings if m.status == "pending"),
             key=lambda m: m.join_at,
         )
+
+    def list_all(self, now: datetime) -> list[ManualMeeting]:
+        """All meetings, in-progress/upcoming first (soonest first), then
+        finished ones (most recently ended first)."""
+        self.reload()
+        active_statuses = {"pending", "joined", "processing"}
+
+        def sort_key(m: ManualMeeting):
+            if m.status in active_statuses:
+                return (0, m.join_at)
+            return (1, -m.join_at.timestamp())
+
+        return sorted(self.meetings, key=sort_key)

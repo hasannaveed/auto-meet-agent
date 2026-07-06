@@ -12,6 +12,10 @@ plyer>=2.1.0
 # Telegram remote control
 python-telegram-bot>=21.0
 
+# Web UI backend (webapp.py)
+fastapi>=0.110.0
+uvicorn>=0.29.0
+
 # Audio recording (Windows WASAPI loopback)
 PyAudioWPatch>=0.2.12.6
 

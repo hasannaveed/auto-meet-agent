@@ -113,6 +113,9 @@ def main():
         telegram.set_pipeline(pipeline)
         pipeline.set_telegram_callback(telegram.send_notification)
 
+    # Wire pipeline → manual_store so results attach back to the right meeting
+    pipeline.set_result_callback(lambda mid, result: manual_store.attach_result(mid, **result))
+
     logger.info("=" * 60)
     logger.info("  AUTO CLASS JOINER — STARTED")
     logger.info(f"  Poll interval : {poll_interval}s")
@@ -151,11 +154,12 @@ def main():
                 leave_signal_file.unlink()
                 if active_meeting:
                     logger.info("🚪 Leave signal received.")
-                    if recording_enabled and pipeline.is_recording:
-                        pipeline.stop_and_process(active_course or "Unknown")
+                    was_recording = recording_enabled and pipeline.is_recording
+                    if was_recording:
+                        pipeline.stop_and_process(active_course or "Unknown", meeting_id=active_manual_id)
                     joiner.leave_meeting()
                     if active_manual_id:
-                        manual_store.mark_status(active_manual_id, "done")
+                        manual_store.mark_status(active_manual_id, "processing" if was_recording else "done")
                         active_manual_id = None
                     active_meeting = None
                     active_course = None
@@ -223,10 +227,11 @@ def main():
                 entry = manual_store.get_by_id(active_manual_id)
                 if entry and now > entry.end_at:
                     logger.info(f"Manual meeting '{entry.title}' duration elapsed. Leaving.")
-                    if recording_enabled and pipeline.is_recording:
-                        pipeline.stop_and_process(active_course or "Unknown")
+                    was_recording = recording_enabled and pipeline.is_recording
+                    if was_recording:
+                        pipeline.stop_and_process(active_course or "Unknown", meeting_id=active_manual_id)
                     joiner.leave_meeting()
-                    manual_store.mark_status(active_manual_id, "done")
+                    manual_store.mark_status(active_manual_id, "processing" if was_recording else "done")
                     active_meeting = None
                     active_course = None
                     active_manual_id = None

@@ -177,6 +177,10 @@ For one-off meetings that never get posted to Classroom, add a link + a specific
 
 The bot joins ~2 minutes before `join_at`, leaves after `duration_minutes`, and records/transcribes/summarizes exactly like a normal class. `status` is managed automatically. Full details, including all Telegram commands, are in **[GUIDE.md](GUIDE.md)**.
 
+## Web UI
+
+A browser-based alternative to Telegram for manual meetings: a form to add a meeting (name, link, time) and a live list of meetings by status, with completed ones expandable to show the AI summary and full notes. Two pieces — `python webapp.py` (FastAPI backend) and `frontend/` (React/Vite app) — both optional and independent of the bot process. See [GUIDE.md](GUIDE.md#web-ui) for dev vs. production run instructions.
+
 ## Telegram Remote Control
 
 Once `telegram_bot_token` is set in `config.json` (see GUIDE.md for creating a bot), you can control the agent from your phone: check status, leave a meeting, force-join a link, schedule/cancel manual meetings, and receive transcripts/notes as they're generated. Full command list in [GUIDE.md](GUIDE.md#telegram-bot-commands).
@@ -196,6 +200,8 @@ auto-class-joiner/
 ├── scheduler.py                 # Recurring weekly class schedule
 ├── manual_meetings.py           # One-off meetings (link + time), independent of Classroom
 ├── telegram_bot.py              # Telegram remote control & note delivery
+├── webapp.py                     # Web UI backend (FastAPI)
+├── frontend/                     # Web UI frontend (React/Vite)
 ├── meeting_pipeline.py          # Orchestrates record → transcribe → summarize → deliver
 ├── audio_recorder.py            # Windows WASAPI loopback audio recording
 ├── transcriber.py               # Local OpenAI Whisper transcription
